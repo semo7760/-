@@ -1,0 +1,603 @@
+الخطوة 1: أضف هذه الأسطر المعدلة في قسم <head>:
+
+```html
+<!-- بعد <title> مباشرة -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2a5298">
+<meta name="msapplication-navbutton-color" content="#2a5298">
+<meta name="msapplication-TileColor" content="#2a5298">
+<meta name="application-name" content="نظام قراءات المياه">
+<meta name="apple-mobile-web-app-title" content="قراءات المياه">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+```
+
+الخطوة 2: أنشئ ملف manifest.json:
+
+```json
+{
+  "name": "نظام إدارة قراءات المياه",
+  "short_name": "قراءات المياه",
+  "description": "نظام إدارة قراءات المياه للمحصلين - يعمل بدون إنترنت",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f0f8ff",
+  "theme_color": "#2a5298",
+  "categories": ["productivity", "business", "utilities"],
+  "icons": [
+    {
+      "src": "icons/icon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-96x96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-128x128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-144x144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-152x152.png",
+      "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-384x384.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "إضافة عميل جديد",
+      "short_name": "عميل جديد",
+      "description": "إضافة عميل جديد للنظام",
+      "url": "./index.html?page=customer",
+      "icons": [{ "src": "icons/add-user.png", "sizes": "96x96" }]
+    },
+    {
+      "name": "إدخال قراءة",
+      "short_name": "قراءة جديدة",
+      "description": "إدخال قراءة مياه جديدة",
+      "url": "./index.html?page=reading",
+      "icons": [{ "src": "icons/add-reading.png", "sizes": "96x96" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/mobile-1.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "صفحة إدارة العملاء"
+    },
+    {
+      "src": "screenshots/mobile-2.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "صفحة إدخال القراءات"
+    }
+  ]
+}
+```
+
+الخطوة 3: أنشئ ملف service-worker.js:
+
+```javascript
+// اسم الكاش الحالي
+const CACHE_NAME = 'water-readings-v2.0.0';
+
+// الملفات التي سيتم تخزينها في الكاش
+const urlsToCache = [
+  './',
+  './index.html',
+  './manifest.json',
+  // يمكنك إضافة أي ملفات أخرى هنا مثل CSS, JS, صور
+];
+
+// حدث التثبيت
+self.addEventListener('install', event => {
+  console.log('[Service Worker] تثبيت Service Worker');
+  
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => {
+        console.log('[Service Worker] تخزين الملفات في الكاش');
+        return cache.addAll(urlsToCache);
+      })
+      .then(() => {
+        console.log('[Service Worker] تخطي مرحلة الانتظار');
+        return self.skipWaiting();
+      })
+  );
+});
+
+// حدث التنشيط
+self.addEventListener('activate', event => {
+  console.log('[Service Worker] تنشيط Service Worker');
+  
+  // حذف الكاش القديم
+  event.waitUntil(
+    caches.keys().then(cacheNames => {
+      return Promise.all(
+        cacheNames.map(cacheName => {
+          if (cacheName !== CACHE_NAME) {
+            console.log('[Service Worker] حذف الكاش القديم:', cacheName);
+            return caches.delete(cacheName);
+          }
+        })
+      );
+    }).then(() => {
+      console.log('[Service Worker] Claiming clients');
+      return self.clients.claim();
+    })
+  );
+});
+
+// حدث طلب الملفات
+self.addEventListener('fetch', event => {
+  // تجاهل طلبات POST (لا نريد تخزينها)
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
+  event.respondWith(
+    caches.match(event.request)
+      .then(response => {
+        // إذا وجد الملف في الكاش
+        if (response) {
+          console.log('[Service Worker] Serving from cache:', event.request.url);
+          return response;
+        }
+
+        // إذا لم يوجد في الكاش، نقوم بتحميله من الشبكة
+        console.log('[Service Worker] Fetching from network:', event.request.url);
+        return fetch(event.request)
+          .then(response => {
+            // تحقق من أن الرد صالح للتخزين
+            if (!response || response.status !== 200 || response.type !== 'basic') {
+              return response;
+            }
+
+            // استنساخ الرد لأن الرد يمكن استخدامه مرة واحدة فقط
+            const responseToCache = response.clone();
+
+            // فتح الكاش وتخزين الملف الجديد
+            caches.open(CACHE_NAME)
+              .then(cache => {
+                cache.put(event.request, responseToCache);
+              });
+
+            return response;
+          })
+          .catch(error => {
+            console.log('[Service Worker] Fetch failed:', error);
+            
+            // يمكنك إرجاع صفحة خطأ مخصصة هنا
+            if (event.request.headers.get('accept').includes('text/html')) {
+              return caches.match('./index.html');
+            }
+          });
+      })
+  );
+});
+
+// دعم الإشعارات (اختياري)
+self.addEventListener('push', event => {
+  const options = {
+    body: event.data ? event.data.text() : 'إشعار من نظام قراءات المياه',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-72x72.png',
+    vibrate: [200, 100, 200],
+    data: {
+      dateOfArrival: Date.now(),
+      primaryKey: 1
+    },
+    actions: [
+      {
+        action: 'open',
+        title: 'فتح التطبيق'
+      },
+      {
+        action: 'close',
+        title: 'إغلاق'
+      }
+    ]
+  };
+
+  event.waitUntil(
+    self.registration.showNotification('نظام قراءات المياه', options)
+  );
+});
+
+// حدث النقر على الإشعار
+self.addEventListener('notificationclick', event => {
+  console.log('[Service Worker] Notification click Received.');
+
+  event.notification.close();
+
+  if (event.action === 'open') {
+    event.waitUntil(
+      clients.openWindow('./index.html')
+    );
+  }
+});
+
+// حدث التزامن في الخلفية (للمزامنة)
+self.addEventListener('sync', event => {
+  if (event.tag === 'sync-data') {
+    console.log('[Service Worker] Syncing data...');
+    event.waitUntil(syncData());
+  }
+});
+
+// دالة للمزامنة (لاحقاً يمكنك تطويرها)
+function syncData() {
+  return Promise.resolve();
+}
+
+// دعم الإعلانات عن التحديثات
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+```
+
+الخطوة 4: أنشئ مجلد icons وأضف الأيقونات:
+
+يمكنك إنشاء أيقونات التطبيق باستخدام المواقع المجانية التالية:
+
+1. Favicon Generator
+2. Real Favicon Generator
+3. Android Asset Studio
+
+أو استخدم هذا الكود البسيط لإنشاء أيقونة أساسية (احفظه كملف create-icon.html):
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        canvas {
+            border: 1px solid #ccc;
+            margin: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h3>إنشاء أيقونة لنظام قراءات المياه</h3>
+    <canvas id="icon512" width="512" height="512"></canvas>
+    <canvas id="icon192" width="192" height="192"></canvas>
+    <canvas id="icon96" width="96" height="96"></canvas>
+    
+    <div>
+        <button onclick="downloadIcons()">تحميل الأيقونات</button>
+    </div>
+
+    <script>
+        function createIcon(canvas, size) {
+            const ctx = canvas.getContext('2d');
+            
+            // خلفية دائرية
+            ctx.beginPath();
+            ctx.arc(size/2, size/2, size/2 - 10, 0, Math.PI * 2);
+            ctx.fillStyle = '#2a5298';
+            ctx.fill();
+            
+            // أيقونة المياه
+            ctx.font = `bold ${size/2}px Arial`;
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('💧', size/2, size/2);
+            
+            // نص أسفل الأيقونة
+            ctx.font = `bold ${size/8}px Arial`;
+            ctx.fillStyle = 'white';
+            ctx.fillText('مياه', size/2, size - size/5);
+        }
+        
+        // إنشاء الأيقونات
+        createIcon(document.getElementById('icon512'), 512);
+        createIcon(document.getElementById('icon192'), 192);
+        createIcon(document.getElementById('icon96'), 96);
+        
+        function downloadIcons() {
+            const sizes = [512, 384, 192, 144, 96, 72];
+            sizes.forEach(size => {
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                createIcon(canvas, size);
+                
+                const link = document.createElement('a');
+                link.download = `icon-${size}x${size}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            });
+            alert('تم تحميل الأيقونات! ضعها في مجلد icons/');
+        }
+    </script>
+</body>
+</html>
+```
+
+الخطوة 5: أضف تسجيل Service Worker في ملف HTML الرئيسي:
+
+أضف هذا الكود في نهاية ملف index.html قبل </body>:
+
+```javascript
+// تسجيل Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js')
+      .then(registration => {
+        console.log('✅ Service Worker مسجل بنجاح:', registration.scope);
+        
+        // التحقق من التحديثات
+        registration.addEventListener('updatefound', () => {
+          const newWorker = registration.installing;
+          console.log('🔄 يوجد تحديث جديد!');
+          
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              showUpdateNotification();
+            }
+          });
+        });
+      })
+      .catch(error => {
+        console.log('❌ فشل تسجيل Service Worker:', error);
+      });
+  });
+}
+
+// عرض إشعار بالتحديث
+function showUpdateNotification() {
+  const updateDiv = document.createElement('div');
+  updateDiv.innerHTML = `
+    <div style="
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      right: 20px;
+      background: #4CAF50;
+      color: white;
+      padding: 15px;
+      border-radius: 10px;
+      z-index: 10000;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      text-align: center;
+    ">
+      <p style="margin: 0 0 10px 0;">يتوفر تحديث جديد!</p>
+      <button onclick="location.reload()" style="
+        background: white;
+        color: #4CAF50;
+        border: none;
+        padding: 8px 20px;
+        border-radius: 5px;
+        font-weight: bold;
+        margin-right: 10px;
+      ">تحديث الآن</button>
+      <button onclick="this.parentElement.remove()" style="
+        background: transparent;
+        color: white;
+        border: 1px solid white;
+        padding: 8px 20px;
+        border-radius: 5px;
+      ">لاحقاً</button>
+    </div>
+  `;
+  document.body.appendChild(updateDiv);
+}
+
+// التحقق من وضع التطبيق
+if (window.matchMedia('(display-mode: standalone)').matches || 
+    window.navigator.standalone === true) {
+  console.log('📱 التطبيق يعمل في وضع التطبيق المثبت');
+  document.body.classList.add('standalone-mode');
+} else {
+  console.log('🌐 التطبيق يعمل في المتصفح');
+}
+
+// إضافة زر "تثبيت التطبيق" (للمتصفحات التي تدعمها)
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  
+  const installBtn = document.createElement('button');
+  installBtn.innerHTML = '📲 تثبيت التطبيق على الهاتف';
+  installBtn.style.cssText = `
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #2a5298;
+    color: white;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 25px;
+    font-weight: bold;
+    box-shadow: 0 4px 12px rgba(42, 82, 152, 0.3);
+    z-index: 9999;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  `;
+  
+  installBtn.onclick = () => {
+    installBtn.style.display = 'none';
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then((choiceResult) => {
+      if (choiceResult.outcome === 'accepted') {
+        console.log('تم تثبيت التطبيق');
+      }
+      deferredPrompt = null;
+    });
+  };
+  
+  document.body.appendChild(installBtn);
+});
+```
+
+الخطوة 6: تحسين CSS للتطبيق على الهاتف:
+
+أضف هذه الأنماط في قسم CSS:
+
+```css
+/* تحسينات للهواتف */
+@media (max-width: 768px) {
+    .container {
+        padding: 10px;
+    }
+    
+    .page {
+        padding: 15px;
+    }
+    
+    h1 {
+        font-size: 1.8rem;
+    }
+    
+    h2 {
+        font-size: 1.4rem;
+    }
+    
+    .btn {
+        padding: 10px 15px;
+        font-size: 0.95rem;
+        margin: 5px 0;
+        width: 100%;
+    }
+    
+    .actions {
+        flex-direction: column;
+    }
+    
+    .action-btn {
+        margin: 2px 0;
+    }
+    
+    table {
+        font-size: 0.85rem;
+    }
+    
+    th, td {
+        padding: 8px 5px;
+    }
+}
+
+/* وضع التطبيق المثبت */
+.standalone-mode header {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: 15px;
+}
+
+.standalone-mode .container {
+    padding-top: env(safe-area-inset-top);
+}
+
+/* تحسينات اللمس */
+button, input, .action-btn {
+    min-height: 44px;
+    min-width: 44px;
+}
+
+/* منع التكبير عند النقر المزدوج في iOS */
+input, textarea, select {
+    font-size: 16px; /* يمنع التكبير التلقائي في iOS */
+}
+
+/* تحسين تجربة اللمس */
+@media (hover: none) and (pointer: coarse) {
+    button:hover, .action-btn:hover {
+        transform: none;
+    }
+    
+    button:active, .action-btn:active {
+        transform: scale(0.98);
+    }
+}
+
+/* وضع ملء الشاشة */
+@media (display-mode: fullscreen) {
+    body {
+        background: white;
+    }
+}
+```
+
+الخطوة 7: إنشاء مجلدات الملفات:
+
+أنشئ هذه المجلدات في نفس مكان ملف index.html:
+
+```
+مشروع-قراءات-المياه/
+├── index.html
+├── manifest.json
+├── service-worker.js
+├── icons/
+│   ├── icon-72x72.png
+│   ├── icon-96x96.png
+│   ├── icon-128x128.png
+│   ├── icon-144x144.png
+│   ├── icon-152x152.png
+│   ├── icon-192x192.png
+│   ├── icon-384x384.png
+│   └── icon-512x512.png
+└── screenshots/ (اختياري)
+```
+
+ملاحظات هامة:
+
+1. الاختبار: افتح التطبيق في Chrome → DevTools → Application → Manifest لتفحصه
+2. التثبيت: ستظهر رسالة "تثبيت التطبيق" بعد الزيارة الثانية عادة
+3. التحديثات: سيتم تحديث التطبيق تلقائياً عند فتحه مع وجود اتصال إنترنت
+4. التخزين: البيانات محفوظة في localStorage حتى بدون Service Worker
+
+بهذه الإضافات، سيعمل تطبيقك كتطبيق أصلي على الهاتف مع:
+
+· أيقونة على الشاشة الرئيسية ✅
+· يعمل بدون إنترنت ✅
+· واجهة محسنة للهواتف ✅
+· إشعارات بالتحديثات ✅
+· وضع ملء الشاشة ✅
+· دعم جميع أحجام الشاشات ✅
